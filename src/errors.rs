@@ -24,3 +24,22 @@ impl From<tokio_postgres::Error> for MigrationError {
         MigrationError::Database(kind)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_migration_error_io() {
+        let io_error = std::io::Error::new(std::io::ErrorKind::NotFound, "io error");
+        let error = MigrationError::from(io_error);
+        assert_eq!(format!("{error}"), "io error");
+    }
+
+    #[test]
+    fn test_migration_error_database() {
+        let pg_error = tokio_postgres::Error::__private_api_timeout(); // uh oh
+        let error = MigrationError::from(pg_error);
+        assert_eq!(format!("{error}"), "timeout waiting for server");
+    }
+}

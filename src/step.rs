@@ -27,3 +27,35 @@ impl MigrateStep {
         matches!(self, Self::Down)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_migrate_step_up() {
+        let filename = "0001_create_users.up.sql";
+        let step = MigrateStep::from_filename(filename);
+        assert_eq!(step, MigrateStep::Up);
+        assert_eq!(step.extension(), ".up.sql");
+        assert!(!step.is_down_migration());
+    }
+
+    #[test]
+    fn test_migrate_step_down() {
+        let filename = "0002_create_users.down.sql";
+        let step = MigrateStep::from_filename(filename);
+        assert_eq!(step, MigrateStep::Down);
+        assert_eq!(step.extension(), ".down.sql");
+        assert!(step.is_down_migration());
+    }
+
+    #[test]
+    fn test_migrate_step_basic() {
+        let filename = "0003_create_users.sql";
+        let step = MigrateStep::from_filename(filename);
+        assert_eq!(step, MigrateStep::Basic);
+        assert_eq!(step.extension(), ".sql");
+        assert!(!step.is_down_migration());
+    }
+}
