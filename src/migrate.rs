@@ -8,18 +8,21 @@ use tokio_postgres::Client;
 
 use crate::{errors::MigrationError, step::MigrateStep};
 
+/// Generate a lock id for the current database
 fn generate_lock_id(db_name: &str) -> i64 {
     let mut hasher = DefaultHasher::new();
     db_name.hash(&mut hasher);
     hasher.finish() as i64
 }
 
+/// Get the current database name
 async fn current_database(client: &Client) -> Result<String, MigrationError> {
     let row = client.query_one("SELECT current_database()", &[]).await?;
     let db_name: String = row.get(0);
     Ok(db_name)
 }
 
+/// Global lock for the database to execute migrations
 async fn lock_database(client: &Client) -> Result<(), MigrationError> {
     let db_name = current_database(client).await?;
     let lock_id = generate_lock_id(&db_name);
@@ -29,6 +32,7 @@ async fn lock_database(client: &Client) -> Result<(), MigrationError> {
     Ok(())
 }
 
+/// Release the global lock for the database
 async fn unlock_database(client: &Client) -> Result<bool, MigrationError> {
     let db_name = current_database(client).await?;
     let lock_id = generate_lock_id(&db_name);
@@ -38,6 +42,7 @@ async fn unlock_database(client: &Client) -> Result<bool, MigrationError> {
     Ok(row.get(0))
 }
 
+/// Create the migration table if it does not exist
 async fn set_migration_table(client: &Client) -> Result<(), MigrationError> {
     let _ = client
         .query(
@@ -64,11 +69,40 @@ struct MigrationEntry {
     checksum: Vec<u8>,
 }
 
+/// Migration object to handle the migration process
 pub struct Migration {
     migrations: Vec<MigrationEntry>,
 }
 
 impl Migration {
+    /// Create a new migration from a directory of SQL files
+    ///
+    /// The input path must be a directory containing SQL files. Non-SQL files
+    /// will be ignored. The SQL file names must have the following format:
+    ///
+    /// - `{VERSION}_{DESCRIPTION}.sql` for basic migrations
+    /// - `{VERSION}_{DESCRIPTION}.{up|down}.sql` for reversible migrations
+    ///
+    /// `{VERSION}` must be parsable as an `i64` and represents the order of the
+    /// migration. `{DESCRIPTION}` is a human-readable description of the
+    /// migration.
+    ///
+    /// The `up` or `down` suffix is optional and represents the direction of a
+    /// reversible migration. Each `up` migration must have a corresponding
+    /// `down` migration. The `up` migration will be applied and the `down`
+    /// migration can be used to revert the migration.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use migrio::Migration;
+    ///
+    /// let migration = Migration::new("migrations").unwrap();
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the directory or the files are invalid.
     pub fn new<P>(path: P) -> Result<Self, MigrationError>
     where
         P: AsRef<std::path::Path>,
@@ -120,6 +154,7 @@ impl Migration {
         Ok(Self { migrations })
     }
 
+    /// Get the list of migrations that have been applied as a `HashMap`
     async fn migrated(&self, client: &Client) -> Result<HashMap<i64, Vec<u8>>, MigrationError> {
         let rows = client
             .query(
@@ -137,6 +172,7 @@ impl Migration {
         Ok(rows)
     }
 
+    /// Apply a specific migration and record it in the changelog
     async fn apply(
         &self,
         client: &mut Client,
@@ -178,6 +214,7 @@ WHERE version = $2
         Ok(())
     }
 
+    /// Revert a specific migration and remove it from the changelog
     async fn revert(
         &self,
         client: &mut Client,
@@ -199,6 +236,34 @@ DELETE FROM _migrio_changelog WHERE version = $1
         Ok(())
     }
 
+    /// Run pending migrations against the database
+    ///
+    /// This method runs all pending migrations that have not been applied to
+    /// the database. Migrations are applied in order based on the version
+    /// number and `down` migrations are skipped. The migration process records
+    /// each migration in the changelog table to prevent reapplying migrations.
+    /// The database is locked during the migration process to prevent issues.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use migrio::Migration;
+    /// # use migrio::MigrationError;
+    /// use tokio_postgres::NoTls;
+    ///
+    /// # async fn run_migrations() -> Result<(), MigrationError> {
+    /// let (mut client, connection) = tokio_postgres::connect("host=localhost user=postgres", NoTls).await?;
+    /// // Handle `connection` by potentially spawning it on a runtime
+    /// let migration = Migration::new("migrations")?;
+    /// migration.run(&mut client).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a migration checksum does not match or if there is
+    /// an issue applying the migration.
     pub async fn run(&self, client: &mut Client) -> Result<(), MigrationError> {
         lock_database(client).await?;
         set_migration_table(client).await?;
@@ -227,6 +292,32 @@ DELETE FROM _migrio_changelog WHERE version = $1
         Ok(())
     }
 
+    /// Undo applied migrations up to a specific version
+    ///
+    /// This method reverts all applied migrations up to a specific version.
+    /// Reverts are executed in reverse order, starting from the latest applied
+    /// migration and running all `down` migrations up to the specified version.
+    /// The database is locked during the migration process to prevent issues.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use migrio::Migration;
+    /// # use migrio::MigrationError;
+    /// use tokio_postgres::NoTls;
+    ///
+    /// # async fn undo_migrations() -> Result<(), MigrationError> {
+    /// let (mut client, connection) = tokio_postgres::connect("host=localhost user=postgres", NoTls).await?;
+    /// // Handle `connection` by potentially spawning it on a runtime
+    /// let migration = Migration::new("migrations")?;
+    /// migration.undo(&mut client, 1).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if there is an issue reverting a migration.
     pub async fn undo(&self, client: &mut Client, version: i64) -> Result<(), MigrationError> {
         lock_database(client).await?;
         set_migration_table(client).await?;

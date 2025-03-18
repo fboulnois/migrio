@@ -1,10 +1,20 @@
+/// Represents a migration step: either up, down, or basic.
+#[derive(Debug, PartialEq)]
 pub enum MigrateStep {
+    /// Represents `add` or `update` steps in a reversible migration
+    ///
+    /// Each `Up` step should have a corresponding `Down` step.
     Up,
+    /// Represents `remove` or `undo` steps in a reversible migration
+    ///
+    /// Each `Down` step should have a corresponding `Up` step.
     Down,
+    /// Single file migration with no specific direction
     Basic,
 }
 
 impl MigrateStep {
+    /// Returns the migration step from a filename
     pub fn from_filename(filename: &str) -> Self {
         if filename.ends_with(MigrateStep::Up.extension()) {
             Self::Up
@@ -15,6 +25,7 @@ impl MigrateStep {
         }
     }
 
+    /// Returns the file extension for the migration step
     pub fn extension(&self) -> &str {
         match self {
             Self::Up => ".up.sql",
@@ -23,6 +34,7 @@ impl MigrateStep {
         }
     }
 
+    /// Returns true if the migration step is a down migration
     pub fn is_down_migration(&self) -> bool {
         matches!(self, Self::Down)
     }
