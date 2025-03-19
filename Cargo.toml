@@ -2,6 +2,7 @@
 name = "migrio"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 tokio-postgres = "0.7"
