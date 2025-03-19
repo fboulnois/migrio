@@ -178,6 +178,27 @@ WHERE version = $2
         Ok(())
     }
 
+    async fn revert(
+        &self,
+        client: &mut Client,
+        migration: &MigrationEntry,
+    ) -> Result<(), MigrationError> {
+        let transaction = client.transaction().await?;
+        let () = transaction.batch_execute(&migration.sql).await?;
+        let _ = transaction
+            .query(
+                r"
+DELETE FROM _migrio_changelog WHERE version = $1
+            ",
+                &[&migration.version],
+            )
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(())
+    }
+
     pub async fn run(&self, client: &mut Client) -> Result<(), MigrationError> {
         lock_database(client).await?;
         set_migration_table(client).await?;
@@ -201,6 +222,19 @@ WHERE version = $2
                     self.apply(client, migration).await?;
                 }
             }
+        }
+        unlock_database(client).await?;
+        Ok(())
+    }
+
+    pub async fn undo(&self, client: &mut Client, version: i64) -> Result<(), MigrationError> {
+        lock_database(client).await?;
+        set_migration_table(client).await?;
+        let migrated = self.migrated(client).await?;
+        for migration in self.migrations.iter().rev().filter(|m| {
+            m.step.is_down_migration() && migrated.contains_key(&m.version) && m.version > version
+        }) {
+            self.revert(client, migration).await?;
         }
         unlock_database(client).await?;
         Ok(())
