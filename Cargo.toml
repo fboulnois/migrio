@@ -6,6 +6,7 @@ authors = [ "fboulnois <fboulnois@users.noreply.github.com>" ]
 description = "A drop-in database migration library for PostgreSQL"
 keywords = [ "async", "database", "migration", "postgres", "sql" ]
 categories = [ "database" ]
+readme = "README.md"
 license = "MIT"
 
 [dependencies]

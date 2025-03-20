@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(doctest), doc = include_str!("../README.md"))]
 
 mod errors;
 mod migrate;
