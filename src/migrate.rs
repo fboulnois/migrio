@@ -29,13 +29,13 @@ async fn lock_database(client: &Client) -> Result<(), MigrationError> {
     Ok(())
 }
 
-async fn unlock_database(client: &Client) -> Result<(), MigrationError> {
+async fn unlock_database(client: &Client) -> Result<bool, MigrationError> {
     let db_name = current_database(client).await?;
     let lock_id = generate_lock_id(&db_name);
-    let _ = client
-        .query("SELECT pg_advisory_unlock($1)", &[&lock_id])
+    let row = client
+        .query_one("SELECT pg_advisory_unlock($1)", &[&lock_id])
         .await?;
-    Ok(())
+    Ok(row.get(0))
 }
 
 async fn set_migration_table(client: &Client) -> Result<(), MigrationError> {
@@ -238,5 +238,73 @@ DELETE FROM _migrio_changelog WHERE version = $1
         }
         unlock_database(client).await?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio_postgres::NoTls;
+
+    use super::*;
+
+    #[test]
+    fn test_generate_lock_id() {
+        let lock_id = generate_lock_id("test");
+        assert_ne!(lock_id, 0);
+    }
+
+    async fn setup_connect() -> Client {
+        let conn = "postgresql://postgres:postgres@127.0.0.1/postgres";
+        let (client, connection) = tokio_postgres::connect(conn, NoTls).await.unwrap();
+        tokio::spawn(async move { connection.await.unwrap() });
+        client
+    }
+
+    async fn corrupt_changelog(client: &Client) {
+        let _ = client
+            .query(
+                "UPDATE _migrio_changelog SET checksum = '\\000' WHERE version = 2",
+                &[],
+            )
+            .await
+            .unwrap();
+    }
+
+    #[ignore = "requires a database connection"]
+    #[tokio::test]
+    async fn test_current_database() {
+        let client = setup_connect().await;
+        let db_name = current_database(&client).await.unwrap();
+        assert_eq!(db_name, "postgres");
+    }
+
+    #[ignore = "requires a database connection"]
+    #[tokio::test]
+    async fn test_lock_unlock_database() {
+        let client = setup_connect().await;
+        lock_database(&client).await.unwrap();
+        let ok = unlock_database(&client).await.unwrap();
+        assert!(ok);
+    }
+
+    #[test]
+    fn test_migration_new() {
+        let path = "tests/migrations";
+        let migration = Migration::new(path).unwrap();
+        assert_eq!(migration.migrations.len(), 3);
+    }
+
+    #[ignore = "requires a database connection"]
+    #[tokio::test]
+    async fn test_migration_run_undo() {
+        let mut client = setup_connect().await;
+        let path = "tests/migrations";
+        let migration = Migration::new(path).unwrap();
+        migration.run(&mut client).await.unwrap();
+        // purposely corrupt the changelog
+        corrupt_changelog(&client).await;
+        assert!(migration.run(&mut client).await.is_err());
+        // undo migrations
+        migration.undo(&mut client, 1).await.unwrap();
     }
 }
