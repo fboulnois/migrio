@@ -17,6 +17,16 @@ impl std::fmt::Display for MigrationError {
     }
 }
 
+/// Implement `std::error::Error` for `PoolError`
+impl std::error::Error for MigrationError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            MigrationError::Io(err) => Some(err),
+            MigrationError::Database(err) => Some(err),
+        }
+    }
+}
+
 /// Convert `std::io::Error` to `MigrationError`
 impl From<std::io::Error> for MigrationError {
     fn from(kind: std::io::Error) -> Self {
@@ -35,17 +45,25 @@ impl From<tokio_postgres::Error> for MigrationError {
 mod tests {
     use super::*;
 
+    use std::error::Error;
+
     #[test]
     fn test_migration_error_io() {
         let io_error = std::io::Error::new(std::io::ErrorKind::NotFound, "io error");
         let error = MigrationError::from(io_error);
-        assert_eq!(format!("{error}"), "io error");
+        let source = error.source().unwrap();
+        let message = "io error";
+        assert_eq!(format!("{error}"), message);
+        assert_eq!(format!("{source}"), message);
     }
 
     #[test]
     fn test_migration_error_database() {
         let pg_error = tokio_postgres::Error::__private_api_timeout(); // uh oh
         let error = MigrationError::from(pg_error);
-        assert_eq!(format!("{error}"), "timeout waiting for server");
+        let source = error.source().unwrap();
+        let message = "timeout waiting for server";
+        assert_eq!(format!("{error}"), message);
+        assert_eq!(format!("{source}"), message);
     }
 }
