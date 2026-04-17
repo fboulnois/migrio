@@ -2,10 +2,9 @@
 
 An asynchronous database migration library for PostgreSQL.
 
-- `sqlx` is a library for working with databases in Rust and provides a fantastic migration feature which is simple and easy to use. However, it also depends on a lot of crates and is not specifically focused on performance.
-- `tokio-postgres` is an extremely fast PostgreSQL client for Rust built on `tokio` but it does not provide any migration functionality.
+`migrio` combines the best of the `sqlx` and `tokio-postgres` crates. `sqlx` is a fully featured library for working with databases in Rust and provides a fantastic migration feature which is simple and easy to use. However, it also depends on a lot of crates and is not specifically focused on performance. On the other hand, `tokio-postgres` is an extremely fast PostgreSQL client for Rust built on `tokio` but it does not provide any migration functionality. 
 
-`migrio` combines the best of both of these crates. By only focusing on migrations, `migrio` is able to provide a simple way to apply and roll back migrations in your database. It provides a nearly drop-in replacement for the migration functionality of `sqlx`, but is built on top of `tokio-postgres` to minimize dependencies.
+By only focusing on migrations, `migrio` is able to provide a simple way to apply and roll back migrations in your database. It provides a nearly drop-in replacement for the migration functionality of `sqlx`, but is built on top of `tokio-postgres` to minimize dependencies.
 
 ## Usage
 
