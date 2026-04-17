@@ -22,7 +22,7 @@ migrations/
 
 ```toml
 [dependencies]
-migrio = "1.0"
+migrio = "1.1"
 ```
 
 3. Run the migration from your code:
